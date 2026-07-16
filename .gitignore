@@ -1,0 +1,48 @@
+# OS and editor metadata
+.DS_Store
+.idea/
+.vscode/
+
+# Python cache and tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environments
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Experiment outputs and caches
+classification/runs/
+classification/studies/
+/data/
+data_generation/outputs/
+data_generation/runs/
+data_generation/studies/
+artifacts/
+regression/optuna/studies/
+
+# Manuscript and reference artifacts
+/*.pdf
+regression/docs/references.bib
+regression/docs/solution_and_results_draft.tex
+regression/docs_sources/
+
+# Serialized and structured artifacts
+*.json
+*.pkl
+*.dill
+*.db
+*.pt
+*.pth
+*.npz
+*.npy
+*.xlsx
+*.xlsm
+*.zip
+regression/pyproject.toml
