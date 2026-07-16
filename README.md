@@ -1,15 +1,15 @@
 # EvalSpek-ML Open
 
-Container-ready implementation of the EvalSpek PGAA machine-learning pipeline. The repository contains the complete maintained processing code, but **no spectra, trained weights, study databases, or experiment results**.
+Data-free, standalone copy of the maintained EvalSpek PGAA machine-learning pipeline. This folder contains the correction, classification, regression, and orchestration code, but **no spectra, trained weights, study databases, or experiment results**.
 
-The maintained input boundary is a set of already prepared Python `dill` files. Raw detector-file parsing is not part of this repository. See [Data contract](#data-contract) before starting a run.
+The code starts from prepared Python `dill` files. Converting raw detector files into those inputs is outside the scope of this repository.
 
 ## Pipeline flow
 
 ```mermaid
 flowchart TD
-    A[External PGAA spectra] --> B[Prepare required dill inputs outside this repository]
-    B --> C[Mount ./data into the container]
+    A[External PGAA spectra] --> B[Prepare the required dill inputs]
+    B --> C[Place inputs in data/dills]
     C --> D[Sim-to-real correction search]
     D --> E[Retrain and apply selected correction]
     E --> F[Domain-gap evaluation]
@@ -20,135 +20,172 @@ flowchart TD
     I --> J[Manifests, metrics, plots, and model artifacts]
 ```
 
-The orchestration layer is `paper_pipeline/run_paper_pipeline.py`. Individual stages remain available as standalone commands for correction, classification, regression, visualization, and analysis.
+`paper_pipeline/run_paper_pipeline.py` orchestrates the full workflow. Every stage can also be run separately.
+
+## Folder layout
+
+```text
+EvalSpek-ML_open/
+├── classification/       real-vs-simulated classifier and diagnostics
+├── data_generation/      correction training, application, evaluation, gating
+├── fecl/                 compatibility code for legacy dill payloads
+├── paper_pipeline/       full workflow orchestration and reporting
+├── regression/           datasets, scenarios, models, studies, and metrics
+├── data/                 local inputs and generated pipeline artifacts; ignored
+├── requirements.txt      Python dependencies
+└── README.md             setup and operating guide
+```
+
+The `data/` directory is intentionally absent from Git. Create it locally when preparing a run. Package-local run and study directories are ignored for the same reason.
 
 ## Requirements
 
-- Docker Engine 24+ with the Compose plugin, or another OCI-compatible builder/runtime
-- approximately 20 GB free disk space for the image and initial experiments
+- Linux or another Python/PyTorch-compatible operating system
+- Python 3.11
+- sufficient RAM and disk space for the selected study sizes
 - prepared input dills matching the contract below
-- optional NVIDIA Container Toolkit when running a CUDA-capable image/runtime
+- optional CUDA-capable GPU for faster neural training
 
-The default image is portable and works on CPU. Training the complete search space on CPU can be slow.
+The complete search space can run on CPU, but it may take substantially longer.
 
-## Quick start
+## Installation
 
-1. Clone the repository and create the local mount points:
+Clone the repository into its own folder:
 
-   ```bash
-   git clone https://github.com/DBoschmann/EvalSpek-ML_open.git
-   cd EvalSpek-ML_open
-   mkdir -p data/dills artifacts/{data_generation,classification,regression}
-   ```
+```bash
+git clone https://github.com/DBoschmann/EvalSpek-ML_open.git
+cd EvalSpek-ML_open
+```
 
-2. Place the required input files in `data/dills/` (see [Data contract](#data-contract)). They remain on the host and are not copied into the image.
+Create an isolated Python environment and install the dependencies:
 
-3. Build the image and verify the command surface:
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
 
-   ```bash
-   docker compose build
-   docker compose run --rm evalspek --help
-   ```
+Verify the installation without data:
 
-4. Start a small correction smoke run:
-
-   ```bash
-   docker compose run --rm evalspek \
-     python data_generation/train_delta.py --smoke --run-name container_smoke
-   ```
-
-5. Run the iterative full pipeline:
-
-   ```bash
-   docker compose run --rm evalspek \
-     python paper_pipeline/run_paper_pipeline.py \
-       --pipeline-name first_container_run \
-       --delta-trials-per-algorithm 5 \
-       --classification-trials 10 \
-       --regression-trials 25 \
-       --max-iterations 5
-   ```
-
-The full pipeline performs a resource preflight and fails explicitly when required inputs or resources are unavailable. Use `python paper_pipeline/run_paper_pipeline.py --help` to inspect all policies, including classification split selection, thresholds, study reset, and regression skipping.
+```bash
+python paper_pipeline/run_paper_pipeline.py --help
+python -m pytest data_generation/tests classification/tests paper_pipeline/tests regression/tests -q
+```
 
 ## Data contract
 
-The default end-to-end run expects these host files, mounted at the same paths inside the container:
+Create `data/dills/` and place the input files there:
+
+```bash
+mkdir -p data/dills
+```
+
+The default full workflow expects:
 
 | Path | Purpose |
 | --- | --- |
 | `data/dills/spectra_list.dill` | real spectra collection |
-| `data/dills/real_sim_pairs.dill` | aligned real/simulated pairs used for correction |
+| `data/dills/real_sim_pairs.dill` | aligned real/simulated pairs for correction |
 | `data/dills/data_sim_root.dill` | baseline simulated spectra |
-| `data/dills/data_sim_v2.dill` | simulated collection to correct/export |
+| `data/dills/data_sim_v2.dill` | simulated collection to correct and export |
 
-Some standalone commands use `data/dills/data_sim_paired_real.dill`. Exact sample counts are dataset-version dependent and are recorded in generated manifests; do not hard-code them.
+Some standalone commands also use `data/dills/data_sim_paired_real.dill`. Exact sample counts are dataset-version dependent and are recorded in generated manifests; do not hard-code them.
 
-Legacy payloads may reference `fecl.spectrum.spectrum`. The included `fecl/` package is the compatibility shim needed to unpickle those objects. Inputs must still be trusted: Python pickle/dill files can execute code while loading.
+Legacy payloads may reference `fecl.spectrum.spectrum`. The included `fecl/` package provides the compatibility shim needed to load those objects. Only load trusted pickle/dill files, because they can execute code during deserialization.
 
-The repository intentionally ignores `data/`, model checkpoints, SQLite studies, JSON results, and package-local output folders. The Compose configuration mounts local directories so outputs persist without entering the image or Git history.
+## First run
 
-## Useful commands
-
-```bash
-# Correction model training and tuning
-docker compose run --rm evalspek python data_generation/train_delta.py --help
-docker compose run --rm evalspek python data_generation/optuna_study.py --help
-
-# Apply/evaluate a selected correction
-docker compose run --rm evalspek python data_generation/apply_correction.py --help
-docker compose run --rm evalspek python data_generation/evaluate_domain_gap.py --help
-
-# Classifier training and tuning
-docker compose run --rm evalspek python classification/train_real_vs_simulated.py --help
-docker compose run --rm evalspek python classification/optuna_study.py --help
-
-# Regression studies and smoke tests
-docker compose run --rm evalspek python regression/optuna/round_robin_studies.py --help
-docker compose run --rm evalspek python regression/training/smoke_tests.py --help
-
-# Inspect an orchestration run
-docker compose run --rm evalspek python paper_pipeline/visualize_pipeline_run.py --help
-docker compose run --rm evalspek python paper_pipeline/analyze_latest_optuna_run.py --help
-```
-
-For an interactive shell:
+Start with a small correction smoke run after adding the required paired data:
 
 ```bash
-docker compose run --rm evalspek bash
+python data_generation/train_delta.py --smoke --run-name local_smoke
 ```
 
-Any command after the service name is executed from `/workspace` inside the container. Set `HOST_UID` and `HOST_GID` before `docker compose build` if generated files must match a non-default host user.
+Then run the iterative full pipeline:
+
+```bash
+python paper_pipeline/run_paper_pipeline.py \
+  --pipeline-name first_full_run \
+  --delta-trials-per-algorithm 5 \
+  --classification-trials 10 \
+  --regression-trials 25 \
+  --max-iterations 5
+```
+
+The workflow checks resources and required inputs before doing expensive work. Missing required files cause an explicit error. Use the help command to inspect all controls:
+
+```bash
+python paper_pipeline/run_paper_pipeline.py --help
+```
+
+Important controls include the classifier decision split, stopping threshold, study reset/resume behavior, artifact retention, random seed, and the option to skip regression.
+
+## Running individual stages
+
+Correction training and tuning:
+
+```bash
+python data_generation/train_delta.py --help
+python data_generation/optuna_study.py --help
+```
+
+Correction application and evaluation:
+
+```bash
+python data_generation/apply_correction.py --help
+python data_generation/evaluate_domain_gap.py --help
+python data_generation/compute_gating_decision.py --help
+python data_generation/export_regression_datasets.py --help
+```
+
+Classification:
+
+```bash
+python classification/train_real_vs_simulated.py --help
+python classification/optuna_study.py --help
+python classification/plot_cams.py --help
+python classification/plot_channel_importance.py --help
+```
+
+Regression:
+
+```bash
+python regression/optuna/round_robin_studies.py --help
+python regression/training/smoke_tests.py --help
+```
+
+Run inspection and reporting:
+
+```bash
+python paper_pipeline/visualize_pipeline_run.py --help
+python paper_pipeline/analyze_latest_optuna_run.py --help
+```
+
+Package-level READMEs explain their commands and output structures in more detail.
+
+## Outputs and reproducibility
+
+The tools create output folders as needed, primarily under:
+
+- `data/full_pipeline_runs/`
+- `data/processed/`
+- `data_generation/runs/`, `data_generation/studies/`, and `data_generation/outputs/`
+- `classification/runs/` and `classification/studies/`
+
+These paths are ignored by Git. For a reproducible experiment, preserve the run manifest, configurations, data/split manifests, metrics, checkpoints, plots, and Optuna study database together.
+
+When changing an Optuna search space or its meaning, use a new study name instead of reusing an existing database.
 
 ## GPU use
 
-The code automatically uses CUDA when PyTorch can see a compatible GPU. GPU access depends on the host driver, NVIDIA Container Toolkit, and the installed PyTorch wheel. Uncomment the documented GPU reservation in `compose.yaml`, then verify:
+The code uses CUDA automatically when the installed PyTorch build and system drivers expose a compatible GPU. Check the active environment with:
 
 ```bash
-docker compose run --rm evalspek python -c "import torch; print(torch.cuda.is_available())"
+python -c "import torch; print(torch.cuda.is_available())"
 ```
 
-If this prints `False`, the pipeline still runs on CPU. For a specific CUDA/PyTorch combination, override `BASE_IMAGE` with a compatible PyTorch runtime image and rebuild.
-
-## Repository map
-
-- `data_generation/`: correction models, tuning, application, domain-gap evaluation, gating, and export
-- `classification/`: GADF/GASF/MTF construction and real-vs-simulated classifiers
-- `regression/`: datasets, scenarios, models, Optuna studies, metrics, and visualizations
-- `paper_pipeline/`: end-to-end orchestration, migration, reporting, and run visualization
-- `fecl/`: legacy dill compatibility only
-
-Package-level READMEs provide details for each stage. Generated artifacts should be treated as reproducibility evidence: preserve run manifests, split definitions, configurations, metrics, and study databases together.
-
-## Development and verification
-
-```bash
-docker build -t evalspek-ml:local .
-docker run --rm evalspek-ml:local python -m pytest \
-  data_generation/tests classification/tests paper_pipeline/tests regression/tests -q
-```
-
-The test suite does not require the private datasets unless a test explicitly exercises an external input path.
+If this prints `False`, the workflow runs on CPU. Install the PyTorch build appropriate for the machine's CUDA version if GPU execution is required.
 
 ## License
 

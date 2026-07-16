@@ -1,5 +1,5 @@
 # Runtime and test dependencies for the complete maintained pipeline.
-# Versions are pinned to make container rebuilds reproducible.
+# Versions are pinned to make local environments reproducible.
 torch==2.1.2
 torchvision==0.16.2
 pytorch-lightning==2.5.0.post0
