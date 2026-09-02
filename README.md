@@ -1,192 +1,259 @@
 # EvalSpek-ML Open
 
-Data-free, standalone copy of the maintained EvalSpek PGAA machine-learning pipeline. This folder contains the correction, classification, regression, and orchestration code, but **no spectra, trained weights, study databases, or experiment results**.
+Reproducible, data-separated release base for the PGAA machine-learning methods
+developed in the BMFTR project EvalSpek-ML. The repository prepares the HSU
+software contribution for milestone MS9 (validated, containerized ML algorithm)
+and the continuing MS10 publication of software, approved data, and trained
+networks.
 
-The code starts from prepared Python `dill` files. Converting raw detector files into those inputs is outside the scope of this repository.
+The code covers sim-to-real delta correction, GADF/GASF/MTF classification,
+Grad-CAM diagnostics, composition regression, reconstructive autoencoders,
+split-latent and dual-head models, historical baselines, and end-to-end
+orchestration. It starts from prepared PGAA dill payloads; raw detector-file
+conversion is not included. See [the method inventory](docs/METHOD_INVENTORY.md)
+for exact implementation status.
 
-## Pipeline flow
+## Five-minute CPU workflow
 
-```mermaid
-flowchart TD
-    A[External PGAA spectra] --> B[Prepare the required dill inputs]
-    B --> C[Place inputs in data/dills]
-    C --> D[Sim-to-real correction search]
-    D --> E[Retrain and apply selected correction]
-    E --> F[Domain-gap evaluation]
-    F --> G[Real vs simulated classifier screen]
-    G -->|threshold not reached| D
-    G -->|candidate selected| H[Export canonical regression datasets]
-    H --> I[Downstream regression studies]
-    I --> J[Manifests, metrics, plots, and model artifacts]
-```
-
-`paper_pipeline/run_paper_pipeline.py` orchestrates the full workflow. Every stage can also be run separately.
-
-## Folder layout
-
-```text
-EvalSpek-ML_open/
-├── classification/       real-vs-simulated classifier and diagnostics
-├── data_generation/      correction training, application, evaluation, gating
-├── fecl/                 compatibility code for legacy dill payloads
-├── paper_pipeline/       full workflow orchestration and reporting
-├── regression/           datasets, scenarios, models, studies, and metrics
-├── data/                 local inputs and generated pipeline artifacts; ignored
-├── requirements.txt      Python dependencies
-└── README.md             setup and operating guide
-```
-
-The `data/` directory is intentionally absent from Git. Create it locally when preparing a run. Package-local run and study directories are ignored for the same reason.
-
-## Requirements
-
-- Linux or another Python/PyTorch-compatible operating system
-- Python 3.11
-- sufficient RAM and disk space for the selected study sizes
-- prepared input dills matching the contract below
-- optional CUDA-capable GPU for faster neural training
-
-The complete search space can run on CPU, but it may take substantially longer.
-
-## Installation
-
-Clone the repository into its own folder:
+Only Docker is required. The example uses public synthetic spectra and the
+actual `mlp_ae` implementation. Its bundled checkpoint is technical test data,
+not a scientifically validated model.
 
 ```bash
 git clone https://github.com/DBoschmann/EvalSpek-ML_open.git
 cd EvalSpek-ML_open
+docker compose build cpu
+docker compose run --rm cpu example \
+  --mode infer \
+  --input /workspace/examples/data/synthetic_spectra.csv \
+  --checkpoint /workspace/models/example_autoencoder_v0.1.0.pt \
+  --output-dir /workspace/outputs/quickstart
 ```
 
-Create an isolated Python environment and install the dependencies:
+On Linux systems whose user/group IDs are not `1000`, export them before the
+build so bind-mounted outputs remain writable:
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+export HOST_UID="$(id -u)" HOST_GID="$(id -g)"
+docker compose build cpu
 ```
 
-Verify the installation without data:
+Successful inference writes `outputs/quickstart/predictions.csv` and
+`summary.json`. The summary records model/checkpoint identity, device, input
+shape, target names, output path, and a synthetic-example metric.
+
+To reproduce training and then load the newly written model without replacing
+the bundled checkpoint:
 
 ```bash
-python paper_pipeline/run_paper_pipeline.py --help
-python -m pytest data_generation/tests classification/tests paper_pipeline/tests regression/tests -q
+docker compose run --rm cpu example \
+  --mode all \
+  --config /workspace/configs/examples/autoencoder_cpu.json \
+  --input /workspace/examples/data/synthetic_spectra.csv \
+  --checkpoint /workspace/outputs/retrained/example_autoencoder.pt \
+  --output-dir /workspace/outputs/retrained/inference
 ```
 
-## Data contract
+## Images and GPU execution
 
-Create `data/dills/` and place the input files there:
+The CPU image is pinned to Python 3.11.9 and CPU-only PyTorch 2.1.2. Build it
+directly with:
 
 ```bash
-mkdir -p data/dills
+docker build -f docker/Dockerfile.cpu -t evalspek-ml:cpu .
 ```
 
-The default full workflow expects:
+The optional image uses the pinned PyTorch 2.1.2 CUDA 12.1/cuDNN 8 runtime. It
+requires an NVIDIA driver, Docker GPU support, and NVIDIA Container Toolkit:
 
-| Path | Purpose |
+```bash
+docker compose --profile gpu build gpu
+docker compose --profile gpu run --rm gpu \
+  python -c "import torch; print(torch.cuda.is_available())"
+docker compose --profile gpu run --rm gpu pipeline --help
+```
+
+Training code uses CUDA when requested/available. For reproducibility, preserve
+the Docker image digest together with the seed, config, split manifest, data
+version, checkpoint checksum, and metrics.
+
+## Runtime layout
+
+```text
+classification/       GADF/GASF/MTF classifier and attribution
+data_generation/      preprocessing, delta correction, gating, exports
+regression/           baselines, AE/VAE, split-latent and dual-head models
+paper_pipeline/       complete iterative orchestration
+configs/              versioned run configuration
+examples/             synthetic public input and reference workflow
+models/               model manifest and approved small reference artifacts
+data/                 mounted input and dataset-artifact area
+outputs/              mounted generated results
+docs/                 method, release, data, and limitation records
+docker/               CPU/CUDA image definitions and entrypoint
+```
+
+Compose mounts `data`, `models`, and `outputs` separately. Full-pipeline CLI
+options such as `--real-dill`, `--pair-dill`, `--pipeline-root`,
+`--output-root`, and `--studies-root` keep paths outside the source tree when
+desired. Required inputs fail explicitly; the code does not substitute data.
+
+## Input formats
+
+The public CSV example requires:
+
+- one `sample_id` column;
+- one or more `target::<name>` columns;
+- ordered non-negative `channel::<id>` count columns.
+
+The full research workflow consumes trusted dill files under `data/dills/`:
+
+| Default path | Purpose |
 | --- | --- |
-| `data/dills/spectra_list.dill` | real spectra collection |
-| `data/dills/real_sim_pairs.dill` | aligned real/simulated pairs for correction |
-| `data/dills/data_sim_root.dill` | baseline simulated spectra |
-| `data/dills/data_sim_v2.dill` | simulated collection to correct and export |
+| `spectra_list.dill` | real spectra collection |
+| `real_sim_pairs.dill` | aligned real/simulated correction pairs |
+| `data_sim_root.dill` | baseline simulated collection |
+| `data_sim_v2.dill` | simulated collection for correction/export |
 
-Some standalone commands also use `data/dills/data_sim_paired_real.dill`. Exact sample counts are dataset-version dependent and are recorded in generated manifests; do not hard-code them.
+Legacy payloads may reference `fecl.spectrum.spectrum`; `fecl/` is the minimal
+unpickling compatibility shim. Dill/pickle can execute code, so never load an
+untrusted payload. Dataset counts are version-dependent and belong in manifests.
 
-Legacy payloads may reference `fecl.spectrum.spectrum`. The included `fecl/` package provides the compatibility shim needed to load those objects. Only load trusted pickle/dill files, because they can execute code during deserialization.
+## Reproducible algorithm commands
 
-## First run
+All commands below run in the CPU container. Replace `cpu` with the profiled
+`gpu` service and pass `--device cuda` where the entrypoint supports it.
 
-Start with a small correction smoke run after adding the required paired data:
-
-```bash
-python data_generation/train_delta.py --smoke --run-name local_smoke
-```
-
-Then run the iterative full pipeline:
+Preprocessing and canonical regression export:
 
 ```bash
-python paper_pipeline/run_paper_pipeline.py \
-  --pipeline-name first_full_run \
-  --delta-trials-per-algorithm 5 \
-  --classification-trials 10 \
-  --regression-trials 25 \
-  --max-iterations 5
+docker compose run --rm cpu python data_generation/export_regression_datasets.py \
+  --real-dill /workspace/data/dills/spectra_list.dill \
+  --simulated-dill /workspace/data/dills/data_sim_v2.dill \
+  --pair-dill /workspace/data/dills/real_sim_pairs.dill \
+  --output-dir /workspace/data/processed/exports
 ```
 
-The workflow checks resources and required inputs before doing expensive work. Missing required files cause an explicit error. Use the help command to inspect all controls:
+Delta prediction with the residual autoencoder (other registered types include
+`split_background_peak`, `gated_residual_autoencoder`, CNN, U-Net, VAE, and
+diffusion variants):
 
 ```bash
-python paper_pipeline/run_paper_pipeline.py --help
+docker compose run --rm cpu python data_generation/train_delta.py \
+  --pair-dill /workspace/data/dills/real_sim_pairs.dill \
+  --model-type residual_autoencoder --seed 42 --epochs 80 \
+  --output-root /workspace/outputs/delta
 ```
 
-Important controls include the classifier decision split, stopping threshold, study reset/resume behavior, artifact retention, random seed, and the option to skip regression.
-
-## Running individual stages
-
-Correction training and tuning:
+GADF/GASF/MTF classification:
 
 ```bash
-python data_generation/train_delta.py --help
-python data_generation/optuna_study.py --help
+docker compose run --rm cpu python classification/train_real_vs_simulated.py \
+  --real-dill /workspace/data/dills/spectra_list.dill \
+  --simulated-dill /workspace/data/dills/data_sim_v2.dill \
+  --representation-mode gadf_gasf_mtf --seed 42 \
+  --output-root /workspace/outputs/classification
 ```
 
-Correction application and evaluation:
+Grad-CAM and channel diagnostics for that run:
 
 ```bash
-python data_generation/apply_correction.py --help
-python data_generation/evaluate_domain_gap.py --help
-python data_generation/compute_gating_decision.py --help
-python data_generation/export_regression_datasets.py --help
+docker compose run --rm cpu python classification/plot_cams.py \
+  --run-dir /workspace/outputs/classification/<run>
+docker compose run --rm cpu python classification/plot_channel_importance.py \
+  --run-dir /workspace/outputs/classification/<run> --device cpu
 ```
 
-Classification:
+Autoencoder regression, split-latent AE, and dual-head reconstruction are run
+through the same scenario/manifest path:
 
 ```bash
-python classification/train_real_vs_simulated.py --help
-python classification/optuna_study.py --help
-python classification/plot_cams.py --help
-python classification/plot_channel_importance.py --help
+# Standard autoencoder regression
+docker compose run --rm cpu python regression/optuna/round_robin_studies.py \
+  --scenarios real_only --algorithms mlp_ae --n-trials 10 \
+  --studies-root /workspace/outputs/regression/mlp_ae --device cpu
+
+# Split latent space
+docker compose run --rm cpu python regression/optuna/round_robin_studies.py \
+  --scenarios real_only --algorithms dual_head_split_latent --n-trials 10 \
+  --studies-root /workspace/outputs/regression/split_latent --device cpu
+
+# Composition plus additive residual reconstruction
+docker compose run --rm cpu python regression/optuna/round_robin_studies.py \
+  --scenarios real_only --algorithms dual_head_constrained_additive --n-trials 10 \
+  --studies-root /workspace/outputs/regression/dual_head --device cpu
 ```
 
-Regression:
+Historical baseline reproduction remains separate from the productive
+correction path:
 
 ```bash
-python regression/optuna/round_robin_studies.py --help
-python regression/training/smoke_tests.py --help
+docker compose run --rm cpu python regression/optuna/round_robin_studies.py \
+  --scenarios real_only \
+  --algorithms ridge random_forest svm xgboost mlp_regressor cnn_regressor \
+  --n-trials 10 --studies-root /workspace/outputs/regression/baselines --device cpu
 ```
 
-Run inspection and reporting:
+Complete iterative workflow:
 
 ```bash
-python paper_pipeline/visualize_pipeline_run.py --help
-python paper_pipeline/analyze_latest_optuna_run.py --help
+docker compose run --rm cpu pipeline \
+  --pipeline-name release_reproduction \
+  --real-dill /workspace/data/dills/spectra_list.dill \
+  --pair-dill /workspace/data/dills/real_sim_pairs.dill \
+  --simulated-root-dill /workspace/data/dills/data_sim_root.dill \
+  --simulated-v2-dill /workspace/data/dills/data_sim_v2.dill \
+  --pipeline-root /workspace/outputs/pipeline \
+  --seed 42 --max-iterations 5
 ```
 
-Package-level READMEs explain their commands and output structures in more detail.
+Use each command's `--help` output as the authoritative hyperparameter surface.
+Config, metrics, manifests, splits, and checkpoints written by training runs
+must remain together.
 
-## Outputs and reproducibility
+## Data, models, outputs, and status
 
-The tools create output folders as needed, primarily under:
+No real spectra, project simulations, improved simulations, private data, or
+scientifically validated checkpoints are currently committed. The included
+synthetic assets demonstrate mechanics only. Future large datasets and weights
+must be published through GitHub Releases, Git LFS, or a DOI-bearing repository
+and registered with immutable checksums; see
+[the artifact policy](docs/DATA_AND_ARTIFACTS.md).
 
-- `data/full_pipeline_runs/`
-- `data/processed/`
-- `data_generation/runs/`, `data_generation/studies/`, and `data_generation/outputs/`
-- `classification/runs/` and `classification/studies/`
+Experimental/research status currently applies to unvalidated model variants,
+including dual-head v2 variants and diffusion correction. Known scientific and
+technical limits are listed in [LIMITATIONS.md](docs/LIMITATIONS.md).
 
-These paths are ignored by Git. For a reproducible experiment, preserve the run manifest, configurations, data/split manifests, metrics, checkpoints, plots, and Optuna study database together.
-
-When changing an Optuna search space or its meaning, use a new study name instead of reusing an existing database.
-
-## GPU use
-
-The code uses CUDA automatically when the installed PyTorch build and system drivers expose a compatible GPU. Check the active environment with:
+## Testing and CI
 
 ```bash
-python -c "import torch; print(torch.cuda.is_available())"
+docker compose run --rm cpu test \
+  data_generation/tests classification/tests paper_pipeline/tests \
+  regression/tests tests -q
 ```
 
-If this prints `False`, the workflow runs on CPU. Install the PyTorch build appropriate for the machine's CUDA version if GPU execution is required.
+GitHub Actions builds the CPU container, starts the application, reads the
+example spectra, runs preprocessing, loads the bundled model, performs
+inference, validates outputs, and executes the Python tests. CUDA validation is
+kept separate because hosted CPU runners cannot establish GPU correctness.
+The latest local build evidence is recorded in
+[VERIFICATION.md](docs/VERIFICATION.md).
 
-## License
+## Versioning and publication gates
 
-No open-source license has been granted in this repository yet. The source is publicly visible, but reuse, modification, and redistribution require permission from the copyright holder until a license file is added.
+Stable public states use immutable semantic-version tags and GitHub Releases.
+Models and data must identify the producing code tag, config, input-data
+version, checksum, license/access status, and validation status. New work is
+added under a new version; released artifacts are never overwritten.
+
+The exact remaining MS9/MS10 items are tracked in
+[MS9_MS10_CHECKLIST.md](docs/MS9_MS10_CHECKLIST.md), and release changes in
+[CHANGELOG.md](CHANGELOG.md).
+
+## License and citation
+
+No open-source license has yet been approved. [LICENSE](LICENSE) therefore
+grants no reuse rights; selecting an owner-approved license is an explicit
+release blocker. Preliminary citation metadata are in [CITATION.cff](CITATION.cff)
+and must be completed with the approved contributor list, funding identifier,
+paper DOI, and first stable release metadata.

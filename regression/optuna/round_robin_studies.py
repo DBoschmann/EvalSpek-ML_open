@@ -75,6 +75,7 @@ from regression.evaluation.metrics import summarize_composition_metrics, summari
 from regression.models.classical import build_classical_estimator
 from regression.models.neural import build_neural_regressor
 from regression.models.reconstructive import _dual_head_split_latent_v2_flags, build_reconstructive_model
+from regression.features.preprocessing import apply_standardization, fit_standardization
 from regression.utils.io import write_json
 from regression.utils.paths import REGRESSION_V2_CHECKPOINTS_DIR, REGRESSION_V2_STUDIES_DIR, ensure_dir
 
@@ -1042,11 +1043,9 @@ def _count_target_trials(study: optuna.Study) -> int:
 
 
 def _standardize_features(train_x: np.ndarray, *other_arrays: np.ndarray) -> tuple[np.ndarray, list[np.ndarray], dict[str, np.ndarray]]:
-    mean = train_x.mean(axis=0, keepdims=True)
-    std = train_x.std(axis=0, keepdims=True)
-    std = np.where(std > 1e-6, std, 1.0)
-    transformed = [(array - mean) / std for array in (train_x, *other_arrays)]
-    return np.asarray(transformed[0], dtype=np.float32), [np.asarray(item, dtype=np.float32) for item in transformed[1:]], {"mean": mean.astype(np.float32), "std": std.astype(np.float32)}
+    stats = fit_standardization(train_x)
+    transformed = [apply_standardization(array, stats) for array in (train_x, *other_arrays)]
+    return transformed[0], transformed[1:], stats.as_dict()
 
 
 def _target_stats(y_train: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

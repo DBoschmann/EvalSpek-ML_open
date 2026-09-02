@@ -9,6 +9,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+codex_work_log.md
 
 # Local environments
 .venv/
@@ -25,6 +26,7 @@ data_generation/outputs/
 data_generation/runs/
 data_generation/studies/
 artifacts/
+outputs/
 regression/optuna/studies/
 
 # Manuscript and reference artifacts
@@ -46,3 +48,19 @@ regression/docs_sources/
 *.xlsm
 *.zip
 regression/pyproject.toml
+
+# Versioned public-release metadata, configs, and the small synthetic-only
+# reference checkpoint are deliberate exceptions to the artifact rules above.
+!configs/
+!configs/**/*.json
+!models/
+!models/README.md
+!models/manifest.json
+!models/example_autoencoder_v0.1.0.pt
+!examples/
+!examples/**/*.json
+
+# Keep a documentation-only data mount point while ignoring all real data.
+!/data/
+/data/*
+!/data/README.md

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use EvalSpek-ML, cite the archived software release and the associated publication."
+title: "EvalSpek-ML Open"
+type: software
+authors:
+  - family-names: "Boschmann"
+    given-names: "Daniel"
+repository-code: "https://github.com/DBoschmann/EvalSpek-ML_open"
+version: "0.1.0-dev"
+license: "LicenseRef-Proprietary"
+keywords:
+  - "PGAA"
+  - "gamma spectroscopy"
+  - "machine learning"
+  - "autoencoder"
+  - "GADF"

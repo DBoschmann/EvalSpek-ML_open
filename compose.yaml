@@ -1,0 +1,43 @@
+name: evalspek-ml
+
+services:
+  cpu:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.cpu
+      args:
+        HOST_UID: ${HOST_UID:-1000}
+        HOST_GID: ${HOST_GID:-1000}
+    image: evalspek-ml:cpu
+    environment:
+      EVALSPEK_DEVICE: cpu
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-2}
+    volumes:
+      - ./data:/workspace/data
+      - ./models:/workspace/models
+      - ./outputs:/workspace/outputs
+    shm_size: 2gb
+
+  gpu:
+    profiles: [gpu]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.cuda
+      args:
+        HOST_UID: ${HOST_UID:-1000}
+        HOST_GID: ${HOST_GID:-1000}
+    image: evalspek-ml:cuda12.1
+    environment:
+      EVALSPEK_DEVICE: cuda
+    volumes:
+      - ./data:/workspace/data
+      - ./models:/workspace/models
+      - ./outputs:/workspace/outputs
+    shm_size: 2gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

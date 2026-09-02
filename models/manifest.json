@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "models": [
+    {
+      "id": "example-autoencoder-v0.1.0",
+      "path": "models/example_autoencoder_v0.1.0.pt",
+      "sha256": "843f7cd3b8d350ce938633365857b5ff7fc873fb543e143b4becbbbbaa21656a",
+      "algorithm": "mlp_ae",
+      "code_version": "unreleased",
+      "config": "configs/examples/autoencoder_cpu.json",
+      "training_data": "examples/data/synthetic_spectra.csv",
+      "training_data_sha256": "650a888fdfbd04f184d13afa3bb42a4170b3bc28021eeb595a2dd9537bd031b8",
+      "status": "synthetic_smoke_only",
+      "scientific_use": false,
+      "notes": "Technical container and checkpoint-loading verification only."
+    }
+  ]
+}

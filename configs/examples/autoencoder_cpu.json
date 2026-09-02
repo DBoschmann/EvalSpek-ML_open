@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "algorithm": "mlp_ae",
+  "seed": 42,
+  "device": "cpu",
+  "preprocessing": {
+    "transform": "log1p_then_train_standardization"
+  },
+  "model": {
+    "hidden_dim": 32,
+    "latent_dim": 8,
+    "depth": 2
+  },
+  "training": {
+    "epochs": 60,
+    "learning_rate": 0.01,
+    "weight_decay": 0.0001,
+    "reconstruction_weight": 0.25
+  }
+}
